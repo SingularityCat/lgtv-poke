@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+
+# Copyright 2025, Elliot Thomas
+# GNU General Public License v3.0+ (see https://www.gnu.org/licenses/gpl-3.0.txt)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 import enum
 import logging
 import os
