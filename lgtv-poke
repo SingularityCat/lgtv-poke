@@ -1,0 +1,24 @@
+#!/usr/bin/python3
+from lgtv import *
+import argparse
+
+ap = argparse.ArgumentParser()
+ap.add_argument("-t", "--tty", default="/dev/serial/lgtv")
+ap.add_argument("-s", "--setid", default=0, type=int)
+ap.add_argument("action", choices={"sys-on", "sys-off"})
+ap.add_argument("input", choices=LGTVInputSource, type=lambda i: LGTVInputSource[i])
+
+args = ap.parse_args()
+
+tv = LGTV(args.tty, args.setid)
+
+if args.action == "sys-on" and not tv.get_power_state():
+    print(f"Powering on TV and switching input to {args.input.name}")
+    tv.set_power_state(True)
+    tv.set_input_source(args.input)
+elif args.action == "sys-off" and tv.get_power_state():
+    if tv.get_input_source() == args.input:
+        print("Powering off TV")
+        tv.set_power_state(False)
+    else:
+        print("Not powering off TV and current input source differs.")

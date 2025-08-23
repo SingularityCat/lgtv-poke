@@ -1,0 +1,3 @@
+# Specific entry for the serial adapter connected to the TV, used for turning it on/off when the user session is up.
+# Note that uaccess ACLs are revoked before the user session is completely gone, so we'll just set 666 permissions.
+ACTION=="add", KERNEL=="ttyUSB*", SUBSYSTEM=="tty", ATTRS{idVendor}=="067b", ATTRS{idProduct}=="23c3", ATTRS{serial}=="00006799", SYMLINK+="serial/lgtv", MODE="0666"

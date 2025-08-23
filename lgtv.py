@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+import enum
+import logging
+import os
+import termios
+import time
+
+
+log = logging.getLogger(__name__)
+
+
+class LGTVError(Exception):
+    pass
+
+
+class LGTVConnectionError(LGTVError):
+    pass
+
+
+class LGTVTimeoutError(LGTVError):
+    pass
+
+
+class LGTVProtocolError(LGTVError):
+    pass
+
+
+class LGTVCommandError(LGTVError):
+    pass
+
+
+class LGTVInputSource(enum.Enum):
+    DTV = b"00"
+    HDMI1 = b"90"
+    HDMI2 = b"91"
+    HDMI3 = b"92"
+    HDMI4 = b"93"
+
+
+class LGTV:
+    ttydev: str
+    ttyfd: int | None
+    setid: int
+
+    def __init__(self, ttydev: str, setid: int = 0):
+        if setid < 0 or setid > 99:
+            raise ValueError("Invalid setid %d, must be between 0 and 99" % setid)
+
+        self.ttydev = ttydev
+        self.ttyfd = None
+        self.setid = setid
+        self.connect()
+
+    def connect(self):
+        if self.ttyfd is not None:
+            return
+
+        try:
+            fd = os.open(
+                self.ttydev,
+                os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK
+            )
+        except OSError as err:
+            raise LGTVConnectionError("Cannot open TTY") from err
+
+        try:
+            # tattrs = termios.tcgetattr(fd)
+            tattrs = [
+                0,  # iflag
+                0,  # oflag
+                termios.CS8,  # cflag
+                0,  # lflag
+                termios.B9600,
+                termios.B9600,
+                [termios._POSIX_VDISABLE] * termios.NCCS
+            ]
+            tattrs[6][termios.VMIN] = 0
+            tattrs[6][termios.VTIME] = 5  # 0.5 second
+
+            termios.tcsetattr(fd, termios.TCSAFLUSH, tattrs)
+
+            # drain any buffered data from the tty now - but don't wait.
+            try:
+                while len(junk := os.read(fd, 4096)) > 0:
+                    pass
+            except BlockingIOError:
+                pass
+
+            os.set_blocking(fd, True)
+
+        except OSError as err:
+            os.close(fd)
+            raise LGTVConnectionError("Cannot set serial attributes") from err
+
+        self.ttyfd = fd
+
+    def close(self):
+        if self.ttyfd is not None:
+            os.close(self.ttyfd)
+            self.ttyfd = None
+
+    def reset(self) -> bytes:
+        # Write a delibirately invalid command with line termination,
+        #  then remove and discard any random rubbish that might be floating around.
+        os.write(self.ttyfd, b".\r\n")
+        termios.tcdrain(self.ttyfd)
+
+        while len(junk := os.read(self.ttyfd, 4096)) > 0:
+            log.debug("junk: %r", junk)
+
+    def communicate(self, cmd: bytes, data):
+        # Protocol is done in ASCII.
+        #
+        # Request format:
+        #    <request> ::= <cmd byte 1> <cmd byte 2> " " <setid> " " <data> "\r"
+        #
+        # Response format:
+        #    <status> ::= "OK" | "NG"
+        #    <response> ::= <cmd byte 2> " " <setid> " " <status> <data> "x"
+        #
+        # <setid> is in hex - TV seems to accept one or two byte values here,
+        #  but always responds with 2 byte values.
+        # This means requests are either 8 or 9 bytes, but responses are always 10 bytes.
+        #
+        # Command byte one is one of 'kxjm'
+        # Command byte two is one of 'abcdefghijklmpqrstuv'
+
+        # If we encounter an error (timeout, or response that doesn't make sense),
+        #  we will 'reset' the connection before raising an error.
+
+        req = b"%b %02x %b\r\n" % (cmd, self.setid, data)
+        log.debug("sent: %r", req)
+        os.write(self.ttyfd, req)
+
+        rsp = b""
+        while len(rsp) < 10:
+            part = os.read(self.ttyfd, 10)
+            if len(part) == 0:
+                self.reset()
+                raise LGTVTimeoutError(
+                    "Timed out while reading response, got: %r" % rsp
+                )
+            rsp += part
+        log.debug("recv: %r", rsp)
+
+        if not rsp.endswith(b"x") or rsp[0] != cmd[1]:
+            self.reset()
+            raise LGTVProtocolError(
+                "Unexpected response, got: %r" % rsp
+            )
+
+        _, _, ret = rsp.split(b" ", 2)
+
+        status = ret[0:2]
+        data = ret[2:4]
+
+        if status != b"OK" and status != b"NG":
+            self.reset()
+            raise LGTVProtocolError(
+                "Unknown status %r, got: %r" % (status, rsp)
+            )
+
+        return status, data
+
+    def issue_command(self, cmd: bytes, data: bytes) -> bytes:
+        status, retdata = self.communicate(cmd, data)
+        if status != b"OK":
+            raise LGTVCommandError(
+                "Command failed: %s / %s -> %s / %s" % (cmd, data, status, retdata)
+            )
+        return retdata
+
+    def get_power_state(self) -> bool:
+        cur = self.issue_command(b"ka", b"FF")
+        return True if cur == b"01" else False
+
+    def set_power_state(self, state: bool):
+        self.issue_command(b"ka", b"01" if state else b"00")
+        # When the TV starts up, the firmware/bootloader spews some logs
+        #  on the serial port at baud rate 115200. We might catch some of
+        #  this as rubbish that will ruin the next command.
+        # Additionally, when the TV shuts down, the embedded Linux on it does
+        #  an emergency sync - this is logged to the serial port.
+        #
+        # To deal with this, we'll just try to read the power state until
+        #  we get a coherent response (but give up after three attempts).
+
+        # ...however, if we try and read the state too quickly, we might get
+        #  a valid response before the startup/shutdown crap leaks into the terminal.
+        # To deal with _that_, we'll just... sleep for a couple of seconds.
+        time.sleep(3)
+
+        attempts = 3
+        while attempts > 0:
+            try:
+                self.get_power_state()
+                break
+            except (LGTVProtocolError, LGTVTimeoutError):
+                pass
+            attempts -= 1
+        else:
+            raise LGTVProtocolError("Failed to read back power state successfully.")
+
+    def get_volume(self) -> int:
+        cur = self.issue_command(b"kf", b"FF")
+        return int(cur, 16)
+
+    def set_volume(self, vol: int):
+        if vol < 0 or vol > 100:
+            raise ValueError(
+                "Volume %d is out of range (must be between 0 and 100)" % vol
+            )
+        self.issue_command(b"kf", b"%02X" % vol)
+
+    def get_volume_mute(self) -> bool:
+        cur = self.issue_command(b"ke", b"FF")
+        return True if cur == b"00" else False
+
+    def set_volume_mute(self, mute: bool):
+        self.issue_command(b"ke", b"00" if mute else b"01")
+
+    def get_input_source(self) -> LGTVInputSource:
+        cur = self.issue_command(b"xb", b"FF")
+        return LGTVInputSource(cur)
+
+    def set_input_source(self, src: LGTVInputSource):
+        self.issue_command(b"xb", src.value)
+
+
+if __name__ == "__main__":
+    import sys
+    import code
+    import readline
+    import rlcompleter
+    import time
+
+    logging.basicConfig(
+        level="DEBUG",
+        format="%(asctime)s - %(levelname)8s - [%(funcName)s] %(message)s",
+        stream=sys.stderr
+    )
+
+    devpath = "/dev/serial/lgtv"
+    if not os.path.exists(devpath):
+        devpath = "/dev/ttyUSB0"
+    lgtv = LGTV(devpath if len(sys.argv) < 2 else sys.argv[1])
+
+    readline.parse_and_bind("tab: complete")
+    code.interact(local=locals())
