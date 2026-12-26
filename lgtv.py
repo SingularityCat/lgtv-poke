@@ -104,7 +104,7 @@ class LGTV:
             os.close(self.ttyfd)
             self.ttyfd = None
 
-    def reset(self) -> bytes:
+    def reset(self):
         # Write a delibirately invalid command with line termination,
         #  then remove and discard any random rubbish that might be floating around.
         os.write(self.ttyfd, b".\r\n")
@@ -113,7 +113,7 @@ class LGTV:
         while len(junk := os.read(self.ttyfd, 4096)) > 0:
             log.debug("junk: %r", junk)
 
-    def communicate(self, cmd: bytes, data):
+    def communicate(self, cmd: bytes, data: bytes) -> tuple[bytes, bytes]:
         # Protocol is done in ASCII.
         #
         # Request format:
