@@ -73,7 +73,7 @@ class LGTV:
             tattrs = [
                 0,  # iflag
                 0,  # oflag
-                termios.CS8,  # cflag
+                termios.CREAD | termios.CLOCAL | termios.CS8,  # cflag
                 0,  # lflag
                 termios.B9600,
                 termios.B9600,
