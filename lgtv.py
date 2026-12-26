@@ -36,6 +36,12 @@ class LGTVCommandError(LGTVError):
 
 class LGTVInputSource(enum.Enum):
     DTV = b"00"
+    ATV = b"10"
+    AV1 = b"20"
+    AV2 = b"21"
+    COMPONENT1 = b"40"
+    COMPONENT2 = b"41"
+    RGB = b"60"
     HDMI1 = b"90"
     HDMI2 = b"91"
     HDMI3 = b"92"
