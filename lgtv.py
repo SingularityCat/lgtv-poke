@@ -10,6 +10,9 @@ import os
 import termios
 import time
 
+from types import TracebackType
+from typing import Self
+
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +55,7 @@ class LGTV:
     ttydev: str
     ttyfd: int | None
     setid: int
+    original_tattrs: list[int | list[int]] | None
 
     def __init__(self, ttydev: str, setid: int = 0):
         if setid < 0 or setid > 99:
@@ -60,7 +64,19 @@ class LGTV:
         self.ttydev = ttydev
         self.ttyfd = None
         self.setid = setid
+        self.original_tattrs = None
+
+    def __enter__(self) -> Self:
         self.connect()
+        return self
+
+    def __exit__(
+            self,
+            exc_type: type[BaseException] | None,
+            exc: BaseException | None,
+            traceback: TracebackType | None
+        ):
+        self.close()
 
     def connect(self):
         if self.ttyfd is not None:
@@ -75,7 +91,7 @@ class LGTV:
             raise LGTVConnectionError("Cannot open TTY") from err
 
         try:
-            # tattrs = termios.tcgetattr(fd)
+            self.original_tattrs = termios.tcgetattr(fd)
             tattrs = [
                 0,  # iflag
                 0,  # oflag
@@ -107,6 +123,11 @@ class LGTV:
 
     def close(self):
         if self.ttyfd is not None:
+            try:
+                termios.tcsetattr(self.ttyfd, termios.TCSAFLUSH, self.original_tattrs)
+                self.original_tattrs = None
+            except OSError:
+                pass
             os.close(self.ttyfd)
             self.ttyfd = None
 
