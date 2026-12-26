@@ -148,7 +148,7 @@ class LGTV:
             rsp += part
         log.debug("recv: %r", rsp)
 
-        if not rsp.endswith(b"x") or rsp[0] != cmd[1]:
+        if not rsp.endswith(b"x") or rsp[0] != cmd[1] or rsp.count(b" ") < 2:
             self.reset()
             raise LGTVProtocolError(
                 "Unexpected response, got: %r" % rsp
