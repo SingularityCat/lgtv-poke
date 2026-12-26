@@ -260,22 +260,58 @@ class LGTV:
 
 
 if __name__ == "__main__":
+    import argparse
     import sys
-    import code
-    import readline
-    import rlcompleter
-    import time
 
-    logging.basicConfig(
-        level="DEBUG",
-        format="%(asctime)s - %(levelname)8s - [%(funcName)s] %(message)s",
-        stream=sys.stderr
-    )
+    def cmd_repl(args: argparse.Namespace):
+        import code
+        import readline
+        import rlcompleter
 
-    devpath = "/dev/serial/lgtv"
-    if not os.path.exists(devpath):
-        devpath = "/dev/ttyUSB0"
-    lgtv = LGTV(devpath if len(sys.argv) < 2 else sys.argv[1])
+        with LGTV(args.tty, args.setid) as lgtv:
+            globals()["lgtv"] = lgtv
+            readline.parse_and_bind("tab: complete")
+            code.interact(local=globals())
 
-    readline.parse_and_bind("tab: complete")
-    code.interact(local=locals())
+    def cmd_sys_on(args: argparse.Namespace):
+        with LGTV(args.tty, args.setid) as tv:
+            if not tv.get_power_state():
+                print(f"Powering on TV and switching input to {args.input.name}")
+                tv.set_power_state(True)
+                tv.set_input_source(args.input)
+            else:
+                print("TV already on, not switching input")
+
+    def cmd_sys_off(args: argparse.Namespace):
+        with LGTV(args.tty, args.setid) as tv:
+            if tv.get_power_state():
+                if tv.get_input_source() == args.input:
+                    print("Powering off TV")
+                    tv.set_power_state(False)
+                else:
+                    print("Not powering off TV as current input source differs.")
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-t", "--tty", default="/dev/serial/lgtv")
+    ap.add_argument("-s", "--setid", default=0, type=int)
+    ap.add_argument("-v", "--verbose", action="store_true", default=False)
+    spo = ap.add_subparsers(required=True)
+
+    sp = spo.add_parser("repl")
+    sp.set_defaults(func=cmd_repl)
+
+    for name, func in [("sys-on", cmd_sys_on), ("sys-off", cmd_sys_off)]:
+        sp = spo.add_parser(name)
+        sp.add_argument("input", choices=LGTVInputSource, type=lambda i: LGTVInputSource[i])
+        sp.set_defaults(func=func)
+
+    args = ap.parse_args()
+
+    if args.verbose or args.func is cmd_repl:
+        logging.basicConfig(
+            level="DEBUG",
+            format="%(asctime)s - %(levelname)8s - [%(funcName)s] %(message)s",
+            stream=sys.stderr
+        )
+
+    sys.exit(args.func(args))
