@@ -177,7 +177,7 @@ class LGTV:
         status, retdata = self.communicate(cmd, data)
         if status != b"OK":
             raise LGTVCommandError(
-                "Command failed: %s / %s -> %s / %s" % (cmd, data, status, retdata)
+                "Command failed: %r / %r -> %r / %r" % (cmd, data, status, retdata)
             )
         return retdata
 
