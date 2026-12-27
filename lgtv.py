@@ -283,6 +283,13 @@ class LGTV:
     def set_input_source(self, src: LGTVInputSource):
         self.issue_command(b"xb", src.value)
 
+    def send_remote_control_code(self, code: int):
+        if code < 0 or code > 0xFF:
+            raise ValueError(
+                "Remote control code %d is out of range (must be between 0 and 256)" % code
+            )
+        self.issue_command(b"mc", b"%02X" % code)
+
 
 if __name__ == "__main__":
     import argparse
@@ -310,7 +317,11 @@ if __name__ == "__main__":
     def cmd_sys_off(args: argparse.Namespace):
         with LGTV(args.tty, args.setid) as tv:
             if tv.get_power_state():
-                if tv.get_input_source() == args.input:
+                try:
+                    current_input = tv.get_input_source()
+                except LGTVCommandError:
+                    current_input = None
+                if current_input == args.input:
                     print("Powering off TV")
                     tv.set_power_state(False)
                 else:
