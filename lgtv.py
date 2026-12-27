@@ -166,7 +166,7 @@ class LGTV:
 
         rsp = b""
         while len(rsp) < 10:
-            part = os.read(self.ttyfd, 10)
+            part = os.read(self.ttyfd, 10 - len(rsp))
             if len(part) == 0:
                 self.reset()
                 raise LGTVTimeoutError(
