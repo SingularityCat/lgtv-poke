@@ -37,6 +37,12 @@ class LGTVCommandError(LGTVError):
     pass
 
 
+class LGTVScreenMuteMode(enum.Enum):
+    OFF = b"00"
+    SCREEN = b"01"
+    VIDEO = b"10"
+
+
 class LGTVInputSource(enum.Enum):
     DTV = b"00"
     ATV = b"10"
@@ -250,6 +256,13 @@ class LGTV:
 
     def set_volume_mute(self, mute: bool):
         self.issue_command(b"ke", b"00" if mute else b"01")
+
+    def get_screen_mute(self) -> LGTVScreenMuteMode:
+        cur = self.issue_command(b"kd", b"FF")
+        return LGTVScreenMuteMode(cur)
+
+    def set_screen_mute(self, mode: LGTVScreenMuteMode):
+        self.issue_command(b"kd", mode.value)
 
     def get_input_source(self) -> LGTVInputSource:
         cur = self.issue_command(b"xb", b"FF")
