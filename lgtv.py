@@ -220,20 +220,32 @@ class LGTV:
         # Additionally, when the TV shuts down, the embedded Linux on it does
         #  an emergency sync - this is logged to the serial port.
         #
-        # To deal with this, we'll just try to read the power state until
-        #  we get a coherent response (but give up after three attempts).
+        # Furthermore bootup isn't instant - power status/queries are handled by
+        #  some kind of microcontroller that intercepts commands until the TV has
+        #  booted. In this state, the power state will indicate the TV is on, but
+        #  all other commands will fail.
 
-        # ...however, if we try and read the state too quickly, we might get
-        #  a valid response before the startup/shutdown crap leaks into the terminal.
-        # To deal with _that_, we'll just... sleep for a couple of seconds.
-        time.sleep(3)
+        # To deal with all this, we need to do something different for
+        #  transitioning to a powered on state and a powered off state.
+        #
+        # For off -> on, we'll just try to read something non-power until
+        #  we get a coherent response (but give up after a few attempts).
+        #
+        # For on -> off, we'll query the power state after a short delay.
+        # If we try and read the state too quickly, we might get
+        #  a valid response before the shutdown crap leaks into the terminal.
+        if not state:
+            time.sleep(3)
 
-        attempts = 3
+        attempts = 15
         while attempts > 0:
             try:
-                self.get_power_state()
+                if state:
+                    self.get_screen_mute()
+                else:
+                    self.get_power_state()
                 break
-            except (LGTVProtocolError, LGTVTimeoutError):
+            except (LGTVCommandError, LGTVProtocolError, LGTVTimeoutError):
                 pass
             attempts -= 1
         else:
