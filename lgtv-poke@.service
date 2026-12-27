@@ -1,0 +1,13 @@
+[Unit]
+Description=LG TV poke
+Requires=serial-lgtv.device
+After=serial-lgtv.device
+
+[Install]
+WantedBy=default.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+ExecStart=/bin/sh -c '/usr/local/lib/lgtv-poke sys-on %i'
+ExecStop=/bin/sh -c 'systemctl list-jobs | grep -qE "poweroff.target|halt.target" && /usr/local/lib/lgtv-poke sys-off %i || true'

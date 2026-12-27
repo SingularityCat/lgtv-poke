@@ -8,8 +8,8 @@ Installation
 
 A bit rough and ready, but...
 
-0. Ensure your user can open the serial port - see ``61-lgtv-tty.rules`` for an example.
-1. ``install -D -m 0755 ./lgtv.py ~/.local/lib/lgtv-poke``
-2. ``install -D ./lgtv-poke.service ~/.config/systemd/user/lgtv-poke.service``
-3. Edit ``~/.config/systemd/user/lgtv-poke.service`` as appropriate (i.e. change input, maybe tty)
-4. ``systemctl --user enable lgtv-poke.service``
+0. Create a udev rule to symlink your serial port to ``/dev/serial/lgtv`` and create a ``serial-lgtv.device`` entry.
+    See ``61-lgtv-tty.rules`` for an example of how to do this.
+1. ``install -D -m 0755 ./lgtv.py /usr/local/lib/lgtv-poke``
+2. ``install -m 0644 ./lgtv-poke@.service /etc/systemd/system/``
+3. ``systemctl enable lgtv-poke@HDMI2.service`` (change "HDMI2" to whatever your desired input is)
